@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
@@ -11,6 +12,7 @@ import '../../services/timer/learning_timer_service.dart';
 import '../../services/ai/question_generator_service.dart';
 import '../../models/question_model.dart';
 import '../../utils/app_logger.dart';
+import '../widgets/fullscreen_controls_player.dart';
 
 class PlayerScreen extends ConsumerStatefulWidget {
   final String videoId;
@@ -32,6 +34,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   bool _isLoading = true;
   bool _isPlayerReady = false;
   bool _showQuestionOverlay = false;
+
+  // 학습 시간 안내(문제 풀기/나중에)를 재생 컨트롤 자리에 표시 중인지 (#121)
+  bool _showStudyPrompt = false;
+
+  // 전체화면에서 학습 시간이 되어 일반 화면으로 나왔는지. 끝나면 전체화면으로 돌아간다.
+  bool _resumeFullScreen = false;
 
   /// 한 번의 타이머 만료로 출제되는 문제 묶음 (#73).
   List<Question> _questions = [];
@@ -76,6 +84,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         isLive: false,
         forceHD: false,
         enableCaption: true,
+        // 패키지 재생 버튼은 FullscreenControlsPlayer가 전체화면에서만 그린다 (#121)
+        hideControls: true,
       ),
     );
 
@@ -199,46 +209,52 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _controller.removeListener(_onPlayerStateChange);
     _controller.dispose();
     ref.read(learningTimerProvider.notifier).stopSession();
+    // 전체화면 상태로 화면을 떠나도 세로 방향·상태바를 되돌린다 (#121)
+    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    _restoreSystemUi();
     super.dispose();
   }
 
+  /// 전체화면 몰입 모드를 끝내고 상태바·내비게이션 바를 다시 보이게 한다.
+  void _restoreSystemUi() {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
+
+  /// 학습 시간 안내를 띄운다 (#121).
+  ///
+  /// YouTube 정책상 플레이어 위에는 아무것도 덮을 수 없으므로, 전체화면이면 먼저
+  /// 일반 화면으로 나온 뒤 재생 컨트롤 자리에 안내를 표시한다.
   void _showStudyPopup() {
-    // 전체화면 모드 확인
     if (_controller.value.isFullScreen) {
-      // 전체화면일 때는 바로 오버레이 표시
-      _displayQuestionOverlay();
-    } else {
-      // 일반 모드일 때는 다이얼로그 표시
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) => AlertDialog(
-          title: const Text('학습 시간이에요! 📚'),
-          content: const Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('잠시 동영상을 멈추고 문제를 풀어볼까요?'),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.of(context).pop();
-                ref.read(learningTimerProvider.notifier).completeBreak();
-              },
-              child: const Text('나중에'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.of(context).pop();
-                _displayQuestionOverlay();
-              },
-              child: const Text('문제 풀기'),
-            ),
-          ],
-        ),
-      );
+      _resumeFullScreen = true;
+      _controller.toggleFullScreenMode();
     }
+    // 안내·퀴즈 중 기기를 돌려도 전체화면으로 바뀌어 퀴즈가 가려지지 않게 세로로 고정한다
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    setState(() {
+      _showStudyPrompt = true;
+    });
+  }
+
+  /// 학습 시간 안내에서 [나중에]를 눌렀을 때.
+  void _postponeStudy() {
+    setState(() {
+      _showStudyPrompt = false;
+    });
+    ref.read(learningTimerProvider.notifier).completeBreak();
+    _resumePlayback();
+  }
+
+  /// 영상을 이어서 재생한다. 전체화면에서 왔으면 전체화면으로 돌아간다.
+  void _resumePlayback() {
+    if (_resumeFullScreen && !_controller.value.isFullScreen) {
+      _controller.toggleFullScreenMode();
+    } else {
+      // 안내·퀴즈 동안 걸어 둔 세로 고정을 푼다 (회전하면 다시 전체화면 전환)
+      SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    }
+    _resumeFullScreen = false;
+    _controller.play();
   }
 
   void _displayQuestionOverlay() {
@@ -246,6 +262,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _controller.pause();
 
     setState(() {
+      _showStudyPrompt = false;
       _showQuestionOverlay = true;
       _isQuestionLoading = true;
       _questions = [];
@@ -313,7 +330,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
     if (mounted) {
       ref.read(learningTimerProvider.notifier).completeBreak();
-      _controller.play();
+      _resumePlayback();
     }
   }
 
@@ -345,10 +362,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     return Stack(
       children: [
         YoutubePlayerBuilder(
-      player: YoutubePlayer(
+      // 패키지는 전체화면에서 나올 때 몰입 모드를 그대로 두어 상단 상태바가
+      // 돌아오지 않는다. 직접 기본 모드로 되돌린다 (#121).
+      onExitFullScreen: _restoreSystemUi,
+      // 패키지 재생 버튼은 전체화면에서만 표시한다 (#121)
+      player: FullscreenControlsPlayer(
         controller: _controller,
-        showVideoProgressIndicator: true,
-        progressIndicatorColor: Theme.of(context).colorScheme.primary,
+        progressColors: ProgressBarColors(
+          playedColor: Theme.of(context).colorScheme.primary,
+          handleColor: Theme.of(context).colorScheme.primary,
+        ),
         topActions: [
           const SizedBox(width: 8),
           Expanded(
@@ -402,35 +425,39 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                               color: Colors.black,
                               borderRadius: BorderRadius.circular(12.r),
                             ),
+                            // 일반 화면에서는 플레이어 위 패키지 버튼(탭 재생)을 쓰지 않고
+                            // 아래 재생 컨트롤로만 조작한다. 전체화면에서는 패키지 버튼 사용 (#121)
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(12.r),
-                              child: player,
+                              child: IgnorePointer(child: player),
                             ),
                           ),
 
-                          // Custom Controls
-                          if (_isPlayerReady)
-                            _buildCustomControls(),
+                          // 학습 시간에는 재생 컨트롤 자리에 안내·퀴즈를 표시한다.
+                          // 플레이어는 가리지 않는다 (YouTube 오버레이 금지 정책, #121)
+                          if (_showStudyPrompt)
+                            _buildStudyPrompt()
+                          else if (_showQuestionOverlay)
+                            _buildQuizPanel()
+                          else ...[
+                            // Custom Controls
+                            if (_isPlayerReady)
+                              _buildCustomControls(),
 
-                          SizedBox(height: 24.h),
+                            SizedBox(height: 24.h),
 
-                          // Video Info
-                          if (_videoDetails != null) _buildVideoInfo(),
+                            // Video Info
+                            if (_videoDetails != null) _buildVideoInfo(),
+                          ],
                         ],
                       ),
                     ),
 
-              // Question overlay for normal mode
-              if (_showQuestionOverlay && !_controller.value.isFullScreen)
-                _buildQuestionOverlay(),
             ],
           ),
         );
       },
     ),
-        // Global question overlay for fullscreen mode
-        if (_showQuestionOverlay && _controller.value.isFullScreen)
-          _buildQuestionOverlay(),
       ],
     );
   }
@@ -499,6 +526,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               Text(
                 _formatDuration(totalDuration),
                 style: TextStyle(fontSize: 12.sp),
+              ),
+              // 일반 화면에서는 플레이어 위 버튼이 막혀 있으므로 전체화면 진입 버튼을 둔다 (#121)
+              IconButton(
+                onPressed: () => _controller.toggleFullScreenMode(),
+                icon: const Icon(Icons.fullscreen),
+                tooltip: '전체화면',
               ),
             ],
           ),
@@ -685,47 +718,69 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     );
   }
 
-  Widget _buildQuestionOverlay() {
-    final bool isFullscreen = _controller.value.isFullScreen;
-    final double scaleFactor = isFullscreen ? 0.7 : 1.0; // 전체화면에서 텍스트 크기 30% 감소
-
-    return Positioned.fill(
-      child: Material(
-        type: MaterialType.transparency,
-        child: Container(
-          color: Colors.black.withOpacity(0.85),
-          child: SafeArea(
-            child: Center(
-              child: Container(
-                width: MediaQuery.of(context).size.width * (isFullscreen ? 0.7 : 0.9),
-                constraints: BoxConstraints(
-                  maxWidth: isFullscreen ? 500 : 600,
-                  maxHeight: MediaQuery.of(context).size.height * (isFullscreen ? 0.7 : 0.8),
-                ),
-                padding: EdgeInsets.all(isFullscreen ? 16.w : 24.w),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16.r),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.5),
-                      blurRadius: 30,
-                      spreadRadius: 10,
-                    ),
-                  ],
-                ),
-                child: SingleChildScrollView(
-                  child: _isQuestionLoading
-                      ? _buildLoadingContent(scaleFactor)
-                      : _currentQuestion != null
-                          ? _buildQuestionContent(scaleFactor)
-                          : _buildErrorContent(scaleFactor),
-                ),
-              ),
-            ),
-          ),
+  /// 재생 컨트롤 자리에 들어가는 학습 영역 카드 (#121).
+  Widget _buildStudyCard(Widget child) {
+    return Container(
+      width: double.infinity,
+      margin: EdgeInsets.only(top: 16.h),
+      padding: EdgeInsets.all(20.w),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(16.r),
+        border: Border.all(
+          color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.4),
         ),
       ),
+      child: child,
+    );
+  }
+
+  /// 학습 시간 안내 (문제 풀기 / 나중에).
+  Widget _buildStudyPrompt() {
+    return _buildStudyCard(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '학습 시간이에요! 📚',
+            style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold),
+          ),
+          SizedBox(height: 8.h),
+          Text(
+            '잠시 동영상을 멈추고 문제를 풀어볼까요?',
+            style: TextStyle(fontSize: 14.sp),
+          ),
+          SizedBox(height: 16.h),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _postponeStudy,
+                  child: const Text('나중에'),
+                ),
+              ),
+              SizedBox(width: 12.w),
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: _displayQuestionOverlay,
+                  child: const Text('문제 풀기'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 퀴즈 영역. 재생 컨트롤 자리에 표시한다.
+  Widget _buildQuizPanel() {
+    return _buildStudyCard(
+      _isQuestionLoading
+          ? _buildLoadingContent()
+          : _currentQuestion != null
+              ? _buildQuestionContent()
+              : _buildErrorContent(),
     );
   }
 
@@ -786,13 +841,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 ],
               ],
             ),
-            IconButton(
-              onPressed: _hideQuestionOverlay,
-              icon: Icon(Icons.close),
-              style: IconButton.styleFrom(
-                backgroundColor: Colors.grey.withOpacity(0.2),
-              ),
-            ),
+            // 닫기(✕) 버튼은 두지 않는다. 문제를 풀어야 영상으로 돌아간다 (#121)
           ],
         ),
 
