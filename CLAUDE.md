@@ -16,25 +16,26 @@ flutter doctor
 3. `README.md` 확인 - 설치 및 보안 가이드
 4. 작업할 기능에 따라 해당 파일들만 선택적으로 읽기
 
-## 📋 프로젝트 현재 상태 (2026-09-19 업데이트)
+## 📋 프로젝트 현재 상태 (2026-12-12 업데이트)
 
 ### 🎯 최근 완료된 작업
-- **플랫폼 전략 확정 (ADR-001)** ✅ PR #88
-  - Android/iOS 모두 자체 플레이어로 통일, OS 레벨 오버레이 방식 미채택
-  - 기능명세서 1.5절에 결정·근거·트레이드오프 기록
-- **테스트 인프라 구축** ✅ PR #87
-  - Unit Test 70개 케이스 (models/services)
-  - GitHub Actions CI (PR/push 시 analyze + test)
-  - `/test` 스킬 추가
-- **퀴즈 정답 시 자동 복귀** ✅ PR #86 (#72)
-- **YouTube API 할당량 최적화** ✅ PR #80 (#79)
-  - search.list → channels.list + playlistItems.list 대체
-  - 홈+Shorts 1회 로드 약 1,600 → 33 units
-- **재생탭 학습타이머 UI 제거** ✅ PR #75 (#74)
-- **좋아요/싫어요 버튼** ✅ PR #71 (#69)
-- **퀴즈를 플레이어 아래로 이동 (#121)** ✅
-  - YouTube 오버레이 금지 정책 대응, 전체화면에서는 해제 후 표시
-  - Stack 기반 이중 레이어 아키텍처
+- **퀴즈를 플레이어 바깥에 표시** ✅ PR #125 (#121)
+  - YouTube 오버레이 금지 정책 대응: 학습 안내·퀴즈를 플레이어 아래 재생 컨트롤 자리에 표시
+  - 전체화면에서는 해제 후 표시, 끝나면 전체화면 복귀. 퀴즈 패널 닫기(✕) 버튼 제거
+  - ⚠️ 이슈는 열려 있음: 시청 차단(gating) 정책 쟁점 결정 대기
+- **CI 안드로이드 빌드 복구** ✅ PR #124 (#123): Gradle 9.5.0 / AGP 9.3.1 / Kotlin 2.4.20
+  - 임시 우회 `android.r8.proguardAndroidTxt.disallowed=false` (gradle.properties) — 웹뷰 플러그인 정식 수정판이 나오면 제거
+- **README를 실제 구현 기준으로 정리** ✅ (main 직접 커밋 e651e98)
+- **앱 이름 '큐비엔' → '큐타임(QTime)', 패키지 `kr.qtime.app`** ✅ PR #117 (#116)
+- **웹사이트 공개 + qtime.kr 연결** ✅ PR #118 (#103 진행 중)
+- **OAuth 앱 심사·할당량 증설 준비** ✅ PR #112 (#103, #107 진행 중)
+- **디버그 로그 API 키 노출 수정** ✅ PR #111 (#109)
+- **아이별 좋아요·담은 채널 + 홈 추천 개편** ✅ PR #110 (#104, #78)
+- **Google 로그인 YouTube 권한 분리 요청** ✅ PR #105 (#103)
+- **Firebase 연동, 보호자 인증 + 프로필·설정 동기화** ✅ PR #101 (#99)
+- **퀴즈 여러 문제 한번에 출제** ✅ PR #96 (#73)
+- **상표 리스크 대응: 브랜딩·UI 차별화·법적 고지** ✅ PR #92, #93, #95, #98 (#81~#85)
+- **테스트·CI**: Unit Test 111개, GitHub Actions (analyze + test + Android 디버그 빌드)
 
 ### 🔧 현재 기술 스택
 - **Frontend**: Flutter (Dart)
@@ -42,7 +43,8 @@ flutter doctor
 - **UI**: flutter_screenutil, go_router
 - **APIs**: YouTube Data API v3, Google OAuth, OpenAI API
 - **Player**: youtube_player_flutter (공식 임베드만. 스트림 추출 대체 플레이어는 #107에서 제거)
-- **Test/CI**: flutter_test, GitHub Actions
+- **Test/CI**: flutter_test, GitHub Actions (Flutter 버전 미고정, 최신 stable 사용)
+- **Android 빌드**: Gradle 9.5.0, AGP 9.3.1, Kotlin 2.4.20 (#123)
 - **Storage**: SharedPreferences (로컬) + Cloud Firestore (보호자 로그인 시 동기화, #99)
 - **Auth**: Firebase Auth (보호자: 이메일/비밀번호, Google) + google_sign_in v6 (YouTube 스코프)
 - **앱 이름**: 큐타임(QTime), 패키지 `kr.qtime.app` (#116, 구 큐비엔/`com.qbeen.app`)
@@ -51,8 +53,10 @@ flutter doctor
 
 ### 🌳 브랜치 상태
 - **기준 브랜치**: `main` (작업 시작 전 `git checkout main && git pull` 필수)
-- **열린 PR**: #88 (문서 - 플랫폼 전략 ADR)
-- **칸반보드**: Done 22 / Todo 54, 진행 중 작업 없음
+- **열린 PR**: 없음
+- **칸반보드**: Done 35 / Pending PR 2 (#103, #107) / In Progress 1 (#106) / Todo 56
+- ⚠️ 이 저장소는 `push.default=upstream`이다. 새 브랜치는 `git switch --no-track -c <브랜치> origin/main`으로 만들고
+  `git push -u origin HEAD:refs/heads/<브랜치>`로 올린다 (그냥 `-u`로 올리면 main으로 push될 수 있음)
 
 > 브랜치·이슈 현황은 빠르게 바뀌므로 세션 시작 시 `git branch --show-current`,
 > `gh pr list`, `gh issue list`로 실제 상태를 확인할 것
@@ -139,28 +143,26 @@ OPENAI_API_KEY=your_openai_api_key_here  # 미설정 시 내장 문제은행으�
 - [x] 앱 이름 변경 '큐비엔' → '큐타임', 패키지 `kr.qtime.app` (#116) — 다음: qtime.kr 구매 → 웹사이트 배포 → #103·#107 신청
 
 ### 1. 출시 블로커
-- [ ] 앱 이름/브랜딩에서 'YouTube' 상표 제거 (#81)
-- [ ] 'Shorts' 상표 용어를 자체 용어로 변경 (#82)
-- [ ] 하단 네비게이션 구조 차별화 (#83)
-- [ ] AppBar 액션 버튼 및 영상 카드 레이아웃 차별화 (#84)
-- [ ] YouTube API 사용 고지 및 비공식 앱 면책 문구 추가 (#85)
+- [x] 'YouTube'·'Shorts' 상표 제거, UI 차별화, 비공식 앱 고지 (#81~#85)
+- [x] 퀴즈를 플레이어 바깥에 표시 (#121 구현) — 시청 차단 정책 쟁점은 결정 필요
 - [ ] Google 로그인 YouTube 권한 분리 요청 + OAuth 앱 심사 준비 (#103)
 - [ ] YouTube API 할당량 증설 신청 (#107) + 공용 결과 서버 캐시 (#108)
 - [ ] 앱 로고·아이콘 교체 (#119) — OAuth 심사 전 확정
 - [ ] 앱 안에서 보호자 계정 삭제 (#113)
 - [ ] 아이용 콘텐츠 필터 (#115)
+- [ ] 기기 시청 기록 보관 기간 정리 (#114)
 
 ### 2. 단기 개선
+- [ ] 재생 화면 dispose 시 학습 타이머가 정지되지 않음 (#106, 진행 중)
 - [ ] 홈 화면 Shorts 필터링 개선 (#77)
-- [ ] 추천 영상 동일 채널 연속 노출 방지 (#78)
 - [ ] 더블탭 10초 건너뛰기/되감기 제스처 (#76)
-- [ ] 퀴즈 여러 문제 한번에 출제 (#73)
 - [ ] 재생 화면 댓글 보기 (#70)
+- [x] 추천 영상 동일 채널 연속 노출 방지 (#78), 퀴즈 여러 문제 출제 (#73)
 
 ### 3. 고급 작업들 (새로운 기능)
-- [ ] AI 퀴즈 생성 시스템 (OpenAI API 필요)
-- [ ] 학습 타이머 및 인터럽트 시스템
-- [ ] 부모 통제 기능
+- [x] AI 퀴즈 생성 (OpenAI, 키가 없으면 내장 문제은행으로 폴백)
+- [x] 학습 타이머 및 인터럽트 (1~600분 간격)
+- [ ] 부모 통제 기능 (보호자 대시보드·시청 시간 제한 등)
 
 ## 🚨 트러블슈팅 가이드
 
