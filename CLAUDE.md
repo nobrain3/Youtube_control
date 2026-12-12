@@ -32,8 +32,8 @@ flutter doctor
   - 홈+Shorts 1회 로드 약 1,600 → 33 units
 - **재생탭 학습타이머 UI 제거** ✅ PR #75 (#74)
 - **좋아요/싫어요 버튼** ✅ PR #71 (#69)
-- **전체화면 문제 오버레이 시스템** ✅
-  - 전체화면 모드에서 문제 화면 오버레이로 표시
+- **퀴즈를 플레이어 아래로 이동 (#121)** ✅
+  - YouTube 오버레이 금지 정책 대응, 전체화면에서는 해제 후 표시
   - Stack 기반 이중 레이어 아키텍처
 
 ### 🔧 현재 기술 스택
@@ -206,47 +206,23 @@ git push origin 브랜치명
 - `Grep` 도구 활용해서 필요한 부분만 찾기
 - 수정 후 즉시 테스트해서 재작업 최소화
 
-## 🎬 전체화면 오버레이 시스템 아키텍처
+## 🎬 학습 안내·퀴즈 표시 구조 (#121)
 
-### 핵심 구현 원리
-- **전체화면 감지**: `_controller.value.isFullScreen` 사용
-- **적응형 UI**: 화면 모드에 따른 조건부 렌더링
-- **Stack 레이어링**: YoutubePlayerBuilder + Positioned 오버레이
+### 원칙
+- YouTube 정책상 임베드 플레이어 앞에는 오버레이·팝업·어두운 배경을 올리지 않는다
+- 학습 안내와 퀴즈는 **플레이어 아래 재생 컨트롤 자리**에 표시하고, 영상은 멈춘 채 보이게 둔다
 
-### 주요 구현 파일
-- **player_screen.dart**: 메인 구현 파일
-  - `_showStudyPopup()`: 전체화면 모드 감지 로직
-  - `_displayQuestionOverlay()`: 오버레이 표시 함수
-  - `_buildQuestionOverlay()`: 오버레이 UI 구성
-  - Stack 기반 이중 레이어 아키텍처
+### 주요 구현 (`player_screen.dart`)
+- `_showStudyPopup()`: 전체화면이면 먼저 해제(`_resumeFullScreen` 기록), 세로 고정 후 `_showStudyPrompt` 표시
+- `_displayQuestionOverlay()`: 영상·타이머 정지, 퀴즈 패널 표시 (이름은 예전 그대로지만 오버레이가 아님)
+- `_postponeStudy()` / `_hideQuestionOverlay()` → `_resumePlayback()`: 전체화면 복귀 또는 세로 고정 해제 후 재생
+- 본문 Column: `_showStudyPrompt` → `_buildStudyPrompt()`, `_showQuestionOverlay` → `_buildQuizPanel()`,
+  그 외 → 재생 컨트롤 + 영상 정보
 
-### 기술적 세부사항
-```dart
-// 전체화면 감지 및 조건부 표시
-void _showStudyPopup() {
-  if (_controller.value.isFullScreen) {
-    _displayQuestionOverlay();  // 오버레이 모드
-  } else {
-    showDialog(...);            // 다이얼로그 모드
-  }
-}
+### 플레이어 조작
+- 컨트롤러는 `hideControls: true`. 일반 화면은 플레이어를 `IgnorePointer`로 감싸 앱 재생 컨트롤로만 조작
+- `widgets/fullscreen_controls_player.dart`의 `FullscreenControlsPlayer`(`YoutubePlayer` 상속)가
+  전체화면일 때만 패키지 컨트롤을 그린다. 패키지 `Material` 밖이라 투명 `Material`로 감싸야 한다
+- 패키지는 전체화면 해제 시 몰입 모드를 그대로 두므로 `onExitFullScreen`에서 `SystemUiMode.edgeToEdge`로 복원
 
-// 오버레이 UI 구조
-Stack(
-  children: [
-    YoutubePlayerBuilder(...),    // 비디오 레이어
-    if (_showQuestionOverlay)     // 오버레이 레이어
-      Positioned.fill(
-        child: Container(...),
-      ),
-  ],
-)
-```
-
-### 상태 관리
-- `_showQuestionOverlay`: 오버레이 표시 상태
-- `_currentQuestion`: 현재 문제 데이터
-- `_isQuestionLoading`: 문제 로딩 상태
-- 전체화면/일반 모드 자동 전환 지원
-
-**마지막 업데이트**: 2026-09-19 by Claude Code
+**마지막 업데이트**: 2026-12-12 by Claude Code
